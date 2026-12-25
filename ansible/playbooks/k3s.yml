@@ -1,0 +1,13 @@
+# k3s_common (base packages, sysctls, SSH hardening) runs first on every node as a role dependency.
+- name: K3s server
+  hosts: k3s_server
+  become: true
+  roles:
+    - k3s_server
+
+- name: K3s agents, one at a time
+  hosts: k3s_agent
+  become: true
+  serial: 1
+  roles:
+    - k3s_agent

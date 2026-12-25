@@ -1,0 +1,22 @@
+# {{ ansible_managed }}
+node-ip: {{ ansible_host }}
+tls-san:
+  - {{ ansible_host }}
+  - 127.0.0.1
+  - {{ inventory_hostname }}
+write-kubeconfig-mode: "0600"
+secrets-encryption: true
+# The server runs the control plane only; workloads go to the agents.
+node-taint:
+  - "CriticalAddonsOnly=true:NoExecute"
+node-label:
+  - "strata/role=server"
+kube-apiserver-arg:
+  - "audit-log-path=/var/lib/rancher/k3s/server/logs/audit.log"
+  - "audit-log-maxage=30"
+  - "audit-log-maxbackup=10"
+  - "audit-log-maxsize=100"
+  - "audit-policy-file=/etc/rancher/k3s/audit-policy.yaml"
+etcd-snapshot-schedule-cron: "0 */6 * * *"
+etcd-snapshot-retention: 12
+cluster-init: true

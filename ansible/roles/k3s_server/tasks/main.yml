@@ -1,0 +1,81 @@
+- name: Config directory
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    mode: "0755"
+
+- name: API audit policy (metadata for everything, no request bodies)
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/audit-policy.yaml
+    mode: "0600"
+    content: |
+      apiVersion: audit.k8s.io/v1
+      kind: Policy
+      omitStages: [RequestReceived]
+      rules:
+        - level: None
+          nonResourceURLs: ["/healthz*", "/livez*", "/readyz*", "/version"]
+        - level: Metadata
+
+- name: Server configuration
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: /etc/rancher/k3s/config.yaml
+    mode: "0600"
+  register: k3s_server_config
+
+- name: Installed version
+  ansible.builtin.command: k3s --version
+  register: k3s_installed
+  changed_when: false
+  failed_when: false
+
+- name: Install or upgrade the k3s server
+  ansible.builtin.shell: >-
+    set -o pipefail &&
+    curl -sfL {{ k3s_install_url }} |
+    INSTALL_K3S_VERSION='{{ k3s_version }}' INSTALL_K3S_EXEC='server' sh -s -
+  args:
+    executable: /bin/bash
+  when: k3s_installed.rc != 0 or k3s_version not in k3s_installed.stdout
+  changed_when: true
+
+- name: Restart on a config change
+  ansible.builtin.service:
+    name: k3s
+    state: restarted
+  when: k3s_server_config.changed and k3s_installed.rc == 0
+
+- name: Node is Ready
+  ansible.builtin.command: k3s kubectl get node {{ inventory_hostname }} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
+  register: k3s_ready
+  until: k3s_ready.stdout == "True"
+  retries: 30
+  delay: 5
+  changed_when: false
+
+- name: Join token for the agents
+  ansible.builtin.slurp:
+    src: "{{ k3s_token_file }}"
+  register: k3s_token_raw
+  no_log: true
+
+- name: Token is shared with the agents (in memory only)
+  ansible.builtin.set_fact:
+    k3s_join_token: "{{ k3s_token_raw.content | b64decode | trim }}"
+  no_log: true
+
+- name: Kubeconfig for the control machine
+  ansible.builtin.slurp:
+    src: /etc/rancher/k3s/k3s.yaml
+  register: k3s_kubeconfig
+  no_log: true
+
+- name: Save it locally (0600), pointing at the API through the SSH tunnel on 127.0.0.1:6443
+  ansible.builtin.copy:
+    dest: "{{ lookup('env', 'HOME') }}/.config/strata/kubeconfig"
+    mode: "0600"
+    content: "{{ k3s_kubeconfig.content | b64decode | replace('default', 'strata') }}"
+  delegate_to: localhost
+  become: false
+  no_log: true

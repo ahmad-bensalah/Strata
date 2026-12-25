@@ -1,0 +1,21 @@
+#cloud-config
+hostname: ${hostname}
+fqdn: ${hostname}.strata.internal
+manage_etc_hosts: false
+users:
+  - name: ${admin_user}
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ${ssh_key}
+disable_root: true
+ssh_pwauth: false
+growpart:
+  mode: auto
+  devices: ["/"]
+package_update: true
+packages: [python3, qemu-guest-agent]
+runcmd:
+  - [systemctl, enable, --now, qemu-guest-agent]

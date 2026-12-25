@@ -1,0 +1,21 @@
+# OpenTofu
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.auto.tfvars
+!*.example.auto.tfvars
+
+# secrets and generated access files
+.env
+*.env
+kubeconfig*
+ansible/inventory/hosts.yml
+ansible/.vault*
+*.pem
+
+# Python / tools
+.venv/
+__pycache__/
+.ruff_cache/

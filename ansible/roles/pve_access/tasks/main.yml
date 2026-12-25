@@ -1,0 +1,69 @@
+- name: Role for the provisioning token
+  ansible.builtin.shell: |
+    set -euo pipefail
+    privs="{{ pve_tofu_privileges | join(',') }}"
+    if pveum role list --output-format json | grep -q '"roleid":"{{ pve_tofu_role }}"'; then
+      pveum role modify {{ pve_tofu_role }} --privs "$privs"
+      echo unchanged
+    else
+      pveum role add {{ pve_tofu_role }} --privs "$privs"
+      echo created
+    fi
+  args:
+    executable: /bin/bash
+  register: pve_role
+  changed_when: "'created' in pve_role.stdout"
+
+- name: User for OpenTofu
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if pveum user list --output-format json | grep -q '"userid":"{{ pve_tofu_user }}"'; then
+      echo exists
+    else
+      pveum user add {{ pve_tofu_user }} --comment "OpenTofu (strata)"
+      echo created
+    fi
+  args:
+    executable: /bin/bash
+  register: pve_user
+  changed_when: "'created' in pve_user.stdout"
+
+- name: The user holds the role on the whole tree
+  ansible.builtin.command: "pveum acl modify / --users {{ pve_tofu_user }} --roles {{ pve_tofu_role }}"
+  changed_when: false
+
+- name: Local token file
+  ansible.builtin.stat:
+    path: "{{ pve_secrets_dir }}/proxmox.env"
+  delegate_to: localhost
+  become: false
+  register: pve_token_file
+
+- name: Token is (re)issued when the control machine has no copy of its secret
+  when: not pve_token_file.stat.exists
+  block:
+    - name: Drop a token whose secret is lost
+      ansible.builtin.command: "pveum user token remove {{ pve_tofu_user }} {{ pve_tofu_token }}"
+      register: pve_token_rm
+      failed_when: false
+      changed_when: pve_token_rm.rc == 0
+
+    - name: Issue the token (privileges of the user, no separation)
+      ansible.builtin.command: >-
+        pveum user token add {{ pve_tofu_user }} {{ pve_tofu_token }}
+        --privsep 0 --comment "OpenTofu" --output-format json
+      register: pve_token
+      changed_when: true
+      no_log: true
+
+    - name: Save endpoint and token on the control machine (0600)
+      ansible.builtin.copy:
+        dest: "{{ pve_secrets_dir }}/proxmox.env"
+        mode: "0600"
+        content: |
+          export PROXMOX_VE_ENDPOINT=https://{{ ansible_host }}:8006/
+          export PROXMOX_VE_API_TOKEN={{ (pve_token.stdout | from_json)['full-tokenid'] }}={{ (pve_token.stdout | from_json)['value'] }}
+          export PROXMOX_VE_INSECURE=true
+      delegate_to: localhost
+      become: false
+      no_log: true

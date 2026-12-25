@@ -1,0 +1,6 @@
+# Copy to site.auto.tfvars (git-ignored) and fill in your CloudStack values:
+#   zone: listZones, network_id: listNetworks (a guest network your account can use),
+#   service_offering: a custom offering that accepts cpuNumber / cpuSpeed / memory.
+zone             = "my-zone"
+network_id       = "00000000-0000-0000-0000-000000000000"
+service_offering = "my-custom-offering"

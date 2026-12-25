@@ -1,0 +1,7 @@
+- name: Proxmox VE host on CloudStack
+  hosts: pve
+  become: true
+  gather_facts: true
+  roles:
+    - pve_host
+    - pve_access

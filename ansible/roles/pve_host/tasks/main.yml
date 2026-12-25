@@ -1,0 +1,142 @@
+- name: Nested virtualisation is available (the guests are KVM VMs)
+  ansible.builtin.command: grep -Ecw 'vmx|svm' /proc/cpuinfo
+  register: pve_virt_flags
+  changed_when: false
+  failed_when: pve_virt_flags.stdout | int == 0
+
+- name: Hostname resolves to the host's address, as pve-cluster requires
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^\S+\s+{{ inventory_hostname }}(\s|$)'
+    line: "{{ ansible_default_ipv4.address }} {{ inventory_hostname }}.strata.internal {{ inventory_hostname }}"
+    insertafter: '^127\.0\.0\.1'
+
+- name: No 127.0.1.1 entry for the hostname
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.1\.1\s'
+    state: absent
+
+- name: Cloud-init leaves /etc/hosts alone from now on
+  ansible.builtin.copy:
+    dest: /etc/cloud/cloud.cfg.d/99-strata-hosts.cfg
+    content: "manage_etc_hosts: false\npreserve_hostname: true\n"
+    mode: "0644"
+
+- name: Proxmox release key
+  ansible.builtin.get_url:
+    url: "{{ pve_key_url }}"
+    dest: /usr/share/keyrings/proxmox-release-bookworm.gpg
+    checksum: "sha512:{{ pve_key_sha512 }}"
+    mode: "0644"
+
+- name: Proxmox VE no-subscription repository
+  ansible.builtin.deb822_repository:
+    name: pve-no-subscription
+    types: [deb]
+    uris: ["{{ pve_repo_url }}"]
+    suites: ["{{ pve_suite }}"]
+    components: [pve-no-subscription]
+    signed_by: /usr/share/keyrings/proxmox-release-bookworm.gpg
+    architectures: [amd64]
+
+- name: Postfix stays local-only (pulled in by proxmox-ve)
+  ansible.builtin.debconf:
+    name: postfix
+    question: "{{ item.q }}"
+    value: "{{ item.v }}"
+    vtype: "{{ item.t }}"
+  loop:
+    - { q: postfix/main_mailer_type, v: Local only, t: select }
+    - { q: postfix/mailname, v: "{{ inventory_hostname }}.strata.internal", t: string }
+
+- name: System is up to date, always with a fresh index (the Proxmox repository may be new)
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: full
+    cache_valid_time: 0
+
+- name: Proxmox kernel
+  ansible.builtin.apt:
+    name: proxmox-default-kernel
+    state: present
+  register: pve_kernel
+
+- name: Boot into the Proxmox kernel  # noqa: no-handler (must run at this point, not at the end)
+  ansible.builtin.reboot:
+    reboot_timeout: 900
+  when: pve_kernel.changed
+
+- name: Proxmox VE packages
+  ansible.builtin.apt:
+    name: [proxmox-ve, postfix, open-iscsi, chrony]
+    state: present
+
+- name: The enterprise repository needs a subscription; drop it
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/sources.list.d/pve-enterprise.list
+    - /etc/apt/sources.list.d/ceph.list
+
+- name: Debian kernels and os-prober are not needed any more
+  ansible.builtin.apt:
+    name: [linux-image-amd64, "linux-image-6.1*", linux-image-cloud-amd64, "linux-image-6.1*-cloud-amd64", os-prober]
+    state: absent
+    purge: true
+  register: pve_old_kernels
+
+- name: Grub lists only the Proxmox kernel  # noqa: no-handler (must run at this point, not at the end)
+  ansible.builtin.command: update-grub
+  when: pve_old_kernels.changed
+  changed_when: true
+
+- name: Guest bridge with NAT
+  ansible.builtin.template:
+    src: guest-bridge.j2
+    dest: "/etc/network/interfaces.d/{{ pve_guest_bridge }}"
+    mode: "0644"
+  register: pve_bridge
+
+- name: Interfaces file sources interfaces.d (ifupdown2)
+  ansible.builtin.lineinfile:
+    path: /etc/network/interfaces
+    line: source /etc/network/interfaces.d/*
+    create: true
+    mode: "0644"
+
+- name: Ifupdown2's networking service runs (the uplink stays with systemd-networkd from cloud-init)
+  ansible.builtin.systemd_service:
+    name: networking
+    enabled: true
+    state: started
+
+- name: Bring the guest bridge up  # noqa: no-handler (must run at this point, not at the end)
+  ansible.builtin.command: "ifreload -a"
+  when: pve_bridge.changed or ansible_facts.interfaces is not contains(pve_guest_bridge)
+  changed_when: true
+  register: pve_ifreload
+  # The networking service may still be reloading after the package install.
+  until: pve_ifreload.rc == 0
+  retries: 10
+  delay: 6
+
+- name: Local storage holds VM disks, images and snippets
+  ansible.builtin.command: "pvesm set local --content {{ pve_local_content }}"
+  changed_when: false
+
+- name: Reboot once after the package change  # noqa: no-handler (must run at this point, not at the end)
+  ansible.builtin.reboot:
+    reboot_timeout: 900
+  when: pve_old_kernels.changed
+
+- name: Proxmox API answers
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:8006/api2/json/version"
+    validate_certs: false
+    status_code: [200, 401]
+  register: pve_api
+  until: pve_api.status in [200, 401]
+  retries: 20
+  delay: 6

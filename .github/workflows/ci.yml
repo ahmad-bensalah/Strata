@@ -1,0 +1,64 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tofu:
+    name: OpenTofu fmt, validate, tflint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.13.13
+          tofu_wrapper: false
+      - uses: terraform-linters/setup-tflint@v4
+      - run: tofu fmt -check -recursive tofu
+      - name: validate both stacks (no backend, no credentials)
+        env:
+          TF_VAR_state_passphrase: ci-validate-only-not-a-secret
+        run: |
+          for s in cloudstack proxmox; do
+            (cd tofu/$s && tofu init -backend=false -input=false && tofu validate)
+          done
+      - run: tflint --recursive --chdir=tofu
+
+  ansible:
+    name: ansible-lint and syntax check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "ansible-core>=2.17,<2.21" "ansible-lint>=25" ruff
+      - run: ansible-galaxy collection install -r ansible/requirements.yml
+      - working-directory: ansible
+        run: ansible-lint playbooks roles
+      - working-directory: ansible
+        run: ansible-playbook --syntax-check -i localhost, playbooks/pve.yml playbooks/k3s.yml
+      - run: ruff check scripts && ruff format --check scripts
+
+  secrets:
+    name: no secrets in git
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

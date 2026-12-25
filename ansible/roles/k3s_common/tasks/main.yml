@@ -1,0 +1,39 @@
+- name: Cloud-init finished before anything else touches apt
+  ansible.builtin.command: cloud-init status --wait
+  changed_when: false
+
+- name: Base packages
+  ansible.builtin.apt:
+    name: [curl, ca-certificates, chrony, unattended-upgrades, apparmor, iptables]
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Security updates install themselves
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    mode: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+- name: Kernel settings for Kubernetes networking
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/90-k3s.conf
+    reload: true
+  loop: "{{ k3s_sysctls | dict2items }}"
+
+- name: No swap (kubelet default)
+  ansible.builtin.command: swapoff -a
+  changed_when: false
+
+- name: SSH accepts keys only
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-strata.conf
+    mode: "0644"
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+  notify: Restart ssh

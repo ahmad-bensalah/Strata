@@ -1,0 +1,11 @@
+# Pinned release; bump on purpose and rerun the playbook (k3s upgrades in place).
+k3s_version: v1.37.4+k3s1
+k3s_install_url: https://get.k3s.io
+k3s_server_ip: "{{ hostvars[groups['k3s_server'][0]]['ansible_host'] }}"
+k3s_token_file: /var/lib/rancher/k3s/server/node-token
+k3s_sysctls:
+  net.ipv4.ip_forward: 1
+  net.ipv6.conf.all.forwarding: 1
+  vm.overcommit_memory: 1
+  kernel.panic: 10
+  kernel.panic_on_oops: 1

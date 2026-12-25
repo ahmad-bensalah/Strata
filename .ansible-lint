@@ -1,0 +1,7 @@
+---
+profile: production
+exclude_paths:
+  - .github/
+  - tofu/
+skip_list:
+  - var-naming[no-role-prefix]

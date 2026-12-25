@@ -1,0 +1,13 @@
+# Proxmox VE 8 on Debian 12, following "Install Proxmox VE on Debian 12 Bookworm" from the Proxmox wiki.
+pve_repo_url: http://download.proxmox.com/debian/pve
+pve_suite: bookworm
+pve_key_url: https://enterprise.proxmox.com/debian/proxmox-release-bookworm.gpg
+pve_key_sha512: 7da6fe34168adc6e479327ba517796d4702fa2f8b4f0a9833f5ea6e6b48f6507a6da403a274fe201595edc86a84463d50383d07f64bdde2e3658108db7d6dc87
+
+# Private bridge for the guests, NATed through the host's uplink.
+pve_guest_bridge: vmbr1
+pve_guest_cidr: 10.10.10.0/24
+pve_guest_gateway: 10.10.10.1
+
+# Directory storage "local" holds VM disks, cloud images and snippets.
+pve_local_content: images,rootdir,iso,vztmpl,backup,snippets,import

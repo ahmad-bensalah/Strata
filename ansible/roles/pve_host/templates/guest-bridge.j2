@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+# Private bridge for the k3s VMs. CloudStack only routes the host's own address,
+# so guest traffic leaves through the host's uplink with source NAT.
+auto {{ pve_guest_bridge }}
+iface {{ pve_guest_bridge }} inet static
+    address {{ pve_guest_gateway }}/{{ pve_guest_cidr.split('/')[1] }}
+    bridge-ports none
+    bridge-stp off
+    bridge-fd 0
+    post-up   sysctl -w net.ipv4.ip_forward=1
+    post-up   iptables -t nat -C POSTROUTING -s {{ pve_guest_cidr }} -o {{ ansible_default_ipv4.interface }} -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s {{ pve_guest_cidr }} -o {{ ansible_default_ipv4.interface }} -j MASQUERADE
+    post-down iptables -t nat -D POSTROUTING -s {{ pve_guest_cidr }} -o {{ ansible_default_ipv4.interface }} -j MASQUERADE
