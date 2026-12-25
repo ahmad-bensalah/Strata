@@ -1,0 +1,37 @@
+initContainers:
+  - name: velero-plugin-for-aws
+    image: velero/velero-plugin-for-aws:v1.14.5
+    volumeMounts:
+      - {mountPath: /target, name: plugins}
+credentials:
+  useSecret: true
+  existingSecret: velero-credentials   # sealed in platform/manifests/secrets
+snapshotsEnabled: false                # no CSI snapshots: file-system backup only
+deployNodeAgent: true
+configuration:
+  uploaderType: kopia
+  defaultVolumesToFsBackup: true
+  backupStorageLocation:
+    - name: default
+      provider: aws
+      bucket: velero
+      default: true
+      config:
+        region: garage
+        s3Url: http://10.10.10.1:3900  # Garage on the Proxmox host, outside the cluster
+        s3ForcePathStyle: "true"
+        checksumAlgorithm: ""
+resources:
+  requests: {cpu: 20m, memory: 96Mi}
+  limits: {memory: 512Mi}
+nodeAgent:
+  resources:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 512Mi}
+schedules:
+  daily:
+    schedule: "0 3 * * *"
+    template:
+      ttl: 168h
+      includedNamespaces: ["*"]
+      excludedNamespaces: [kube-system, kube-public, kube-node-lease]

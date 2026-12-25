@@ -1,0 +1,12 @@
+# Same provisioner as k3s's local-path class, but it creates "local" volumes
+# instead of hostPath ones: Velero's file-system backup can read local
+# volumes and skips hostPath. Every PVC in platform/ uses this class.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: strata-local
+  annotations:
+    defaultVolumeType: local
+provisioner: rancher.io/local-path
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer

@@ -5,3 +5,4 @@
   roles:
     - pve_host
     - pve_access
+    - object_store

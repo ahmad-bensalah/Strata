@@ -14,7 +14,7 @@ KUBECONFIG_FILE ?= $(HOME)/.config/strata/kubeconfig
 LOAD    = set -a; . $(CS_ENV); . $(ST_ENV); [ -f $(PX_ENV) ] && . $(PX_ENV); set +a
 ANSIBLE = cd ansible && ansible-playbook
 
-.PHONY: help all cloudstack pve proxmox k3s inventory plan-cloudstack plan-proxmox tunnel status lint test destroy-proxmox destroy-cloudstack
+.PHONY: help all cloudstack pve proxmox k3s inventory plan-cloudstack plan-proxmox tunnel status lint test destroy-proxmox destroy-cloudstack platform seal render validate restore-test
 
 help:            ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -42,20 +42,44 @@ proxmox:         ## three k3s VMs on Proxmox
 k3s: inventory   ## k3s server + 2 agents
 	$(ANSIBLE) playbooks/k3s.yml
 
-tunnel:          ## forward the k3s API to 127.0.0.1:6443; reconnects after a network drop (Ctrl+C to stop)
+tunnel:          ## k3s API on 127.0.0.1:6443, ingress (HTTPS) on 127.0.0.1:8443; reconnects after a network drop (Ctrl+C to stop)
 	$(LOAD); pve=$$(cd tofu/cloudstack && tofu output -raw pve_ip)
 	trap 'exit 0' INT TERM
 	while true; do
-	  echo "tunnel up: 127.0.0.1:6443 -> k3s-master:6443 via $$pve"
+	  echo "tunnel up: 127.0.0.1:6443 -> k3s API, 127.0.0.1:8443 -> ingress, via $$pve"
 	  ssh -i ~/.ssh/strata_ed25519 -N -o BatchMode=yes -o ConnectTimeout=10 \
 	    -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \
-	    -L 6443:10.10.10.11:6443 strata@$$pve || true
+	    -L 6443:10.10.10.11:6443 -L 8443:10.10.10.11:443 strata@$$pve || true
 	  echo "tunnel down, reconnecting in 5 s"; sleep 5
 	done
 
 status:          ## nodes and system pods, read on the server
 	cd ansible && ansible k3s_server -b -m command -a "k3s kubectl get nodes -o wide"
 	ansible k3s_server -b -m command -a "k3s kubectl get pods -A"
+
+# --- platform layer (needs `make tunnel` running, helm, kubectl and kubeseal) ---
+KCFG         = KUBECONFIG=$(HOME)/.config/strata/kubeconfig
+ARGOCD_VER   = $$(sed -n 's/^ *targetRevision: \([0-9].*\)/\1/p' platform/apps/argocd.yaml)
+
+platform:        ## install Argo CD once, then hand platform/ to it (app of apps)
+	export $(KCFG)
+	helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm \
+	  --version $(ARGOCD_VER) -n argocd --create-namespace \
+	  -f platform/values/argocd.yaml --wait --timeout 10m
+	kubectl apply -f platform/bootstrap/root.yaml
+	echo "Argo CD now syncs platform/ from git. Next: make seal, commit, push."
+
+seal:            ## seal the platform secrets into platform/manifests/secrets (commit them)
+	export $(KCFG); scripts/seal.sh
+
+render:          ## render every Argo CD Application to build/platform
+	python3 scripts/render.py build/platform
+
+validate: render ## schema-check the rendered manifests (offline)
+	kubeconform -strict -summary -ignore-missing-schemas -skip CustomResourceDefinition build/platform
+
+restore-test:    ## back up a namespace with a PVC, delete it, restore it, compare checksums
+	export $(KCFG); scripts/restore-test.sh
 
 lint:            ## formatting and static checks
 	tofu fmt -check -recursive tofu

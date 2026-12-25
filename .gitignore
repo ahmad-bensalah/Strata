@@ -19,3 +19,4 @@ ansible/.vault*
 .venv/
 __pycache__/
 .ruff_cache/
+build/

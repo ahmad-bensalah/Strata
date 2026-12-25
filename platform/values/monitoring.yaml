@@ -1,0 +1,83 @@
+# k3s runs the control plane in one process and does not expose these
+# components on their usual ports: scraping them only raises false alerts.
+kubeControllerManager: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeProxy: {enabled: false}
+kubeEtcd: {enabled: false}
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}
+
+prometheusOperator:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 192Mi}
+  prometheusConfigReloader:
+    resources:
+      requests: {cpu: 10m, memory: 24Mi}
+      limits: {memory: 64Mi}
+
+prometheus:
+  prometheusSpec:
+    retention: 5d
+    retentionSize: 4GB             # local-path does not enforce PVC sizes
+    # Pick up ServiceMonitors and rules from every chart, not only this one.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: {cpu: 100m, memory: 640Mi}
+      limits: {memory: 1536Mi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: strata-local
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests: {storage: 6Gi}
+
+prometheus-node-exporter:
+  # The k3s server is tainted NoExecute; node metrics are wanted there too.
+  tolerations:
+    - operator: Exists
+  resources:
+    requests: {cpu: 10m, memory: 24Mi}
+    limits: {memory: 64Mi}
+
+kube-state-metrics:
+  resources:
+    requests: {cpu: 10m, memory: 48Mi}
+    limits: {memory: 128Mi}
+
+grafana:
+  admin:
+    existingSecret: grafana-admin     # sealed in platform/manifests/secrets
+    userKey: admin-user
+    passwordKey: admin-password
+  persistence:
+    enabled: false                    # dashboards and data sources come from code
+  resources:
+    requests: {cpu: 20m, memory: 128Mi}
+    limits: {memory: 384Mi}
+  sidecar:
+    resources:
+      requests: {cpu: 5m, memory: 48Mi}
+      limits: {memory: 128Mi}
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: strata-ca
+    hosts: [grafana.strata.internal]
+    tls:
+      - secretName: grafana-tls
+        hosts: [grafana.strata.internal]
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      url: http://loki.monitoring.svc:3100
+      access: proxy

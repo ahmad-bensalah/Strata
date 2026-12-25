@@ -1,0 +1,17 @@
+---
+# Garage, a small S3-compatible store, runs on the Proxmox host: outside the
+# k3s VMs, so a backup survives the loss of the cluster.
+garage_version: v2.6.0
+garage_url: "https://garagehq.deuxfleurs.fr/_releases/{{ garage_version }}/x86_64-unknown-linux-musl/garage"
+# The project publishes no checksum file. This is the SHA256 of the binary as
+# first downloaded on 2026-12-25 (trust on first use); a changed binary fails.
+garage_sha256: c270bd65431ca32f0b0d5df23bab71e3b64a08517fdf9037968f146ed17c51c7
+garage_region: garage
+# S3 listens on the guest bridge only, never on the CloudStack network.
+garage_s3_bind: "{{ pve_guest_gateway }}:3900"
+garage_capacity: 16G
+# Bucket name -> quota. Guest disks are thin and share the host disk: keep these small.
+garage_buckets:
+  velero: 8GiB
+  data: 8GiB
+garage_secrets_dir: "{{ lookup('env', 'HOME') }}/.config/strata"

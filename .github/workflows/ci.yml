@@ -51,6 +51,26 @@ jobs:
         run: ansible-playbook --syntax-check -i localhost, playbooks/pve.yml playbooks/k3s.yml
       - run: ruff check scripts && ruff format --check scripts
 
+  platform:
+    name: Argo CD apps render and validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.21.0
+      - name: Install kubeconform
+        run: |
+          curl -sfL --retry 3 -o kc.tgz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          curl -sfL --retry 3 -o kc.sums https://github.com/yannh/kubeconform/releases/download/v0.8.0/CHECKSUMS
+          sed -n 's/ kubeconform-linux-amd64.tar.gz$/ kc.tgz/p' kc.sums | sha256sum -c -
+          sudo tar -xzf kc.tgz -C /usr/local/bin kubeconform
+      - run: pip install pyyaml
+      - run: make validate
+
   secrets:
     name: no secrets in git
     runs-on: ubuntu-latest

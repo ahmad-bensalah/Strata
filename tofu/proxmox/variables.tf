@@ -66,8 +66,8 @@ variable "nodes" {
   }))
   default = {
     k3s-master   = { vm_id = 201, role = "k3s_server", ip = "10.10.10.11", cores = 2, memory = 4096, disk_size = 15 }
-    k3s-worker-1 = { vm_id = 211, role = "k3s_agent", ip = "10.10.10.12", cores = 3, memory = 6144, disk_size = 20 }
-    k3s-worker-2 = { vm_id = 212, role = "k3s_agent", ip = "10.10.10.13", cores = 3, memory = 6144, disk_size = 20 }
+    k3s-worker-1 = { vm_id = 211, role = "k3s_agent", ip = "10.10.10.12", cores = 3, memory = 6144, disk_size = 25 }
+    k3s-worker-2 = { vm_id = 212, role = "k3s_agent", ip = "10.10.10.13", cores = 3, memory = 6144, disk_size = 25 }
   }
 
   validation {
@@ -81,7 +81,7 @@ variable "nodes" {
   }
 
   validation {
-    condition     = sum([for n in values(var.nodes) : n.disk_size]) <= 60
-    error_message = "Guest disks may use at most 60 GiB of the host's 80 GiB."
+    condition     = sum([for n in values(var.nodes) : n.disk_size]) <= 65
+    error_message = "Guest disks may use at most 65 GiB of the host's 80 GiB."
   }
 }

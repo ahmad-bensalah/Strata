@@ -8,8 +8,8 @@ hypervisor, OpenTofu creates three VMs on it, and Ansible installs k3s.
 CloudStack (KVM)  ->  strata-pve: Debian 12 + Proxmox VE 8   (OpenTofu + Ansible)
                          vmbr1 10.10.10.0/24, NAT
                          ├─ k3s-master    10.10.10.11  2 vCPU  4 GiB  15 GiB
-                         ├─ k3s-worker-1  10.10.10.12  3 vCPU  6 GiB  20 GiB   (OpenTofu, bpg/proxmox)
-                         └─ k3s-worker-2  10.10.10.13  3 vCPU  6 GiB  20 GiB
+                         ├─ k3s-worker-1  10.10.10.12  3 vCPU  6 GiB  25 GiB   (OpenTofu, bpg/proxmox)
+                         └─ k3s-worker-2  10.10.10.13  3 vCPU  6 GiB  25 GiB
                        k3s v1.37.4+k3s1: 1 server + 2 agents                  (Ansible)
 ```
 
@@ -45,7 +45,7 @@ on the CloudStack side.
   API server writes an audit log, secrets are encrypted in etcd, and etcd
   snapshots run every 6 hours.
 - **Budget guards.** Variable validations refuse more than 16 vCPU, 20 GiB
-  or 80 GiB for the host, and more than 16 GiB of RAM or 60 GiB of disk for
+  or 80 GiB for the host, and more than 16 GiB of RAM or 65 GiB of disk for
   the guests.
 
 ## Run it

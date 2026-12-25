@@ -1,0 +1,142 @@
+---
+- name: Garage system user exists
+  ansible.builtin.user:
+    name: garage
+    system: true
+    shell: /usr/sbin/nologin
+    home: /var/lib/garage
+    create_home: false
+
+- name: Garage binary is installed at the pinned version
+  ansible.builtin.get_url:
+    url: "{{ garage_url }}"
+    dest: /usr/local/bin/garage
+    checksum: "sha256:{{ garage_sha256 }}"
+    mode: "0755"
+  notify: Restart garage
+
+- name: Config directory exists
+  ansible.builtin.file:
+    path: /etc/garage
+    state: directory
+    owner: root
+    group: garage
+    mode: "0750"
+
+- name: RPC secret and admin token exist (made once, on the host)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    umask 077
+    for f in rpc_secret admin_token; do
+      if [ ! -s "/etc/garage/$f" ]; then
+        openssl rand -hex 32 > "/etc/garage/$f"
+        chown garage:garage "/etc/garage/$f"
+        echo created
+      fi
+    done
+  args:
+    executable: /bin/bash
+  register: garage_secrets
+  changed_when: "'created' in garage_secrets.stdout"
+  no_log: true
+
+- name: Secrets are readable by garage only (Garage refuses group-readable secrets)
+  ansible.builtin.file:
+    path: "/etc/garage/{{ item }}"
+    owner: garage
+    group: garage
+    mode: "0600"
+  loop: [rpc_secret, admin_token]
+
+- name: Garage config is in place
+  ansible.builtin.template:
+    src: garage.toml.j2
+    dest: /etc/garage/garage.toml
+    owner: root
+    group: garage
+    mode: "0640"
+  notify: Restart garage
+
+- name: Garage unit is in place
+  ansible.builtin.template:
+    src: garage.service.j2
+    dest: /etc/systemd/system/garage.service
+    mode: "0644"
+  notify: Restart garage
+
+- name: Garage runs
+  ansible.builtin.systemd_service:
+    name: garage
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Pending restarts happen now
+  ansible.builtin.meta: flush_handlers
+
+- name: Garage answers on its RPC port
+  ansible.builtin.command: garage status
+  environment:
+    GARAGE_CONFIG_FILE: /etc/garage/garage.toml
+  register: garage_status
+  until: garage_status.rc == 0
+  retries: 10
+  delay: 3
+  changed_when: false
+
+- name: The single node has a role in the cluster layout
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if garage layout show | grep -q "No nodes currently have a role"; then
+      id=$(garage node id -q | cut -d@ -f1)
+      garage layout assign -z strata -c {{ garage_capacity }} "$id"
+      garage layout apply --version 1
+      echo changed
+    fi
+  args:
+    executable: /bin/bash
+  environment:
+    GARAGE_CONFIG_FILE: /etc/garage/garage.toml
+  register: garage_layout
+  changed_when: "'changed' in garage_layout.stdout"
+
+- name: Each bucket has its own key, access and quota
+  ansible.builtin.shell: |
+    set -euo pipefail
+    changed=0
+    garage bucket info {{ item.key }} >/dev/null 2>&1 || { garage bucket create {{ item.key }}; changed=1; }
+    garage key info {{ item.key }} >/dev/null 2>&1 || { garage key create {{ item.key }}; changed=1; }
+    garage bucket allow --read --write --owner {{ item.key }} --key {{ item.key }} >/dev/null
+    garage bucket set-quotas --max-size {{ item.value }} {{ item.key }} >/dev/null
+    [ "$changed" = 1 ] && echo changed || true
+  args:
+    executable: /bin/bash
+  environment:
+    GARAGE_CONFIG_FILE: /etc/garage/garage.toml
+  loop: "{{ garage_buckets | dict2items }}"
+  register: garage_bucket
+  changed_when: "'changed' in garage_bucket.stdout"
+
+- name: Read each bucket's key
+  ansible.builtin.command: "garage key info {{ item.key }} --show-secret"
+  environment:
+    GARAGE_CONFIG_FILE: /etc/garage/garage.toml
+  loop: "{{ garage_buckets | dict2items }}"
+  register: garage_keys
+  changed_when: false
+  no_log: true
+
+- name: Bucket credentials are saved on the operator's machine (0600)
+  ansible.builtin.copy:
+    dest: "{{ garage_secrets_dir }}/s3-{{ item.item.key }}.env"
+    mode: "0600"
+    content: |
+      S3_ENDPOINT=http://{{ garage_s3_bind }}
+      S3_REGION={{ garage_region }}
+      S3_BUCKET={{ item.item.key }}
+      AWS_ACCESS_KEY_ID={{ item.stdout | regex_search('Key ID:\s*(\S+)', '\1') | first }}
+      AWS_SECRET_ACCESS_KEY={{ item.stdout | regex_search('Secret key:\s*(\S+)', '\1') | first }}
+  loop: "{{ garage_keys.results }}"
+  delegate_to: localhost
+  become: false
+  no_log: true

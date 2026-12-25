@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: velero
+---
+# Where the data workload goes. The policies in platform/manifests/policies
+# apply here; the quota keeps it inside what the workers can give.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: data
+  labels:
+    strata.io/workload: "true"

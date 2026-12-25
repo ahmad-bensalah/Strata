@@ -1,0 +1,23 @@
+# Managed by Ansible (role object_store).
+[Unit]
+Description=Garage S3-compatible object store
+# S3 binds to the guest bridge address, which ifupdown2 brings up.
+After=networking.service network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=GARAGE_CONFIG_FILE=/etc/garage/garage.toml
+ExecStart=/usr/local/bin/garage server
+User=garage
+Group=garage
+StateDirectory=garage
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/garage
+
+[Install]
+WantedBy=multi-user.target
