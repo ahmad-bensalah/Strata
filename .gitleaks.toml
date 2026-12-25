@@ -3,7 +3,11 @@
 [extend]
 useDefault = true
 
-[allowlist]
+[[allowlists]]
 description = "Pinned download checksums"
 regexTarget = "line"
 regexes = ['''^\s*(pve_key_sha512|garage_sha256):\s*[0-9a-f]{64,128}\s*$''']
+
+[[allowlists]]
+description = "SealedSecrets: encryptedData is ciphertext only the cluster can decrypt"
+paths = ['''^platform/manifests/secrets/[^/]+\.yaml$''']
